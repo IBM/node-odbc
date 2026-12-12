@@ -47,7 +47,7 @@
   "dependencies": {
     "@mapbox/node-pre-gyp": "^2.0.0",
     "async": "^3.0.1",
-    "node-addon-api": "^3.0.2"
+    "node-addon-api": "^8.9.2"
   },
   "gypfile": true,
   "devDependencies": {
