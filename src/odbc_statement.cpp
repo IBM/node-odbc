@@ -228,6 +228,79 @@ class BindAsyncWorker : public ODBCAsyncWorker {
       return;
     }
 
+    if (data->paramStatusArray != NULL) {
+      return_code = SQLSetStmtAttr(
+        data->hstmt, SQL_ATTR_PARAM_BIND_TYPE,
+        (SQLPOINTER)SQL_PARAM_BIND_BY_COLUMN, IGNORED_PARAMETER
+      );
+      if (!SQL_SUCCEEDED(return_code)) {
+        this->errors = GetODBCErrors(SQL_HANDLE_STMT, data->hstmt);
+        SetError(
+          "[odbc] Error setting SQL_ATTR_PARAM_BIND_TYPE on the statement\0"
+        );
+        return;
+      }
+
+      return_code = SQLSetStmtAttr(
+        data->hstmt, SQL_ATTR_PARAMSET_SIZE,
+        (SQLPOINTER)(uintptr_t)data->paramsetSize, IGNORED_PARAMETER
+      );
+      if (!SQL_SUCCEEDED(return_code)) {
+        this->errors = GetODBCErrors(SQL_HANDLE_STMT, data->hstmt);
+        SetError(
+          "[odbc] Error setting SQL_ATTR_PARAMSET_SIZE on the statement\0"
+        );
+        return;
+      }
+
+      return_code = SQLSetStmtAttr(
+        data->hstmt, SQL_ATTR_PARAM_STATUS_PTR,
+        (SQLPOINTER)data->paramStatusArray, IGNORED_PARAMETER
+      );
+      if (!SQL_SUCCEEDED(return_code)) {
+        this->errors = GetODBCErrors(SQL_HANDLE_STMT, data->hstmt);
+        SetError(
+          "[odbc] Error setting SQL_ATTR_PARAM_STATUS_PTR on the statement\0"
+        );
+        return;
+      }
+
+      return_code = SQLSetStmtAttr(
+        data->hstmt, SQL_ATTR_PARAMS_PROCESSED_PTR,
+        (SQLPOINTER)&data->paramsProcessed, IGNORED_PARAMETER
+      );
+      if (!SQL_SUCCEEDED(return_code)) {
+        this->errors = GetODBCErrors(SQL_HANDLE_STMT, data->hstmt);
+        SetError(
+          "[odbc] Error setting SQL_ATTR_PARAMS_PROCESSED_PTR on the "
+          "statement\0"
+        );
+        return;
+      }
+
+      data->paramsetAttrModified = true;
+    }
+    else if (data->paramsetAttrModified) {
+      return_code = SQLSetStmtAttr(
+        data->hstmt, SQL_ATTR_PARAMSET_SIZE, (SQLPOINTER)1, IGNORED_PARAMETER
+      );
+      if (!SQL_SUCCEEDED(return_code)) {
+        this->errors = GetODBCErrors(SQL_HANDLE_STMT, data->hstmt);
+        SetError(
+          "[odbc] Error resetting SQL_ATTR_PARAMSET_SIZE on the statement\0"
+        );
+        return;
+      }
+
+      SQLSetStmtAttr(
+        data->hstmt, SQL_ATTR_PARAM_STATUS_PTR, NULL, IGNORED_PARAMETER
+      );
+      SQLSetStmtAttr(
+        data->hstmt, SQL_ATTR_PARAMS_PROCESSED_PTR, NULL, IGNORED_PARAMETER
+      );
+      data->paramsetAttrModified = false;
+    }
+
     return_code =
       ODBC::BindParameters(data->hstmt, data->parameters, data->parameterCount);
     if (!SQL_SUCCEEDED(return_code)) {
@@ -274,32 +347,113 @@ Napi::Value ODBCStatement::Bind(const Napi::CallbackInfo& info) {
     return env.Undefined();
   }
 
-  // if the parameter count isnt right, end right away
-  if (data->parameterCount !=
-        (SQLSMALLINT)this->napiParameters.Value().Length() ||
-      data->parameters == NULL) {
+  if (data->parameters == NULL) {
     std::vector<napi_value> callbackArguments;
-
     Napi::Error error = Napi::Error::New(
       env,
-      Napi::String::New(
-        env,
-        "[node-odbc] Error in Statement::BindAsyncWorker::Bind: The number of "
-        "parameters in the prepared statement (" +
-          std::to_string(data->parameterCount) +
-          ") doesn't match the number of parameters passed to bind (" +
-          std::to_string((SQLSMALLINT)this->napiParameters.Value().Length()) +
-          "}."
-      )
+      "[node-odbc] Error in Statement::BindAsyncWorker::Bind: Statement has "
+      "not been prepared."
     );
     callbackArguments.push_back(error.Value());
-
     callback.Call(callbackArguments);
     return env.Undefined();
   }
 
-  // converts NAPI/JavaScript values to values used by SQLBindParameter
-  ODBC::StoreBindValues(&napiArray, this->data->parameters);
+  uint32_t arrayLength = napiArray.Length();
+  bool isBatch = arrayLength > 0 && napiArray.Get((uint32_t)0).IsArray();
+
+  if (isBatch) {
+    if (data->parameterCount == 0) {
+      std::vector<napi_value> callbackArguments;
+      Napi::Error error = Napi::Error::New(
+        env,
+        "[node-odbc] Error in Statement::BindAsyncWorker::Bind: Cannot bind "
+        "parameter arrays to a statement with 0 parameters."
+      );
+      callbackArguments.push_back(error.Value());
+      callback.Call(callbackArguments);
+      return env.Undefined();
+    }
+
+    for (uint32_t r = 0; r < arrayLength; r++) {
+      Napi::Value rowVal = napiArray.Get(r);
+      if (!rowVal.IsArray()) {
+        std::vector<napi_value> callbackArguments;
+        Napi::Error error = Napi::Error::New(
+          env,
+          "[node-odbc] Error in Statement::BindAsyncWorker::Bind: Expected "
+          "parameter set at index " +
+            std::to_string(r) + " to be an array."
+        );
+        callbackArguments.push_back(error.Value());
+        callback.Call(callbackArguments);
+        return env.Undefined();
+      }
+
+      Napi::Array row = rowVal.As<Napi::Array>();
+      if ((SQLSMALLINT)row.Length() != data->parameterCount) {
+        std::vector<napi_value> callbackArguments;
+        Napi::Error error = Napi::Error::New(
+          env,
+          "[node-odbc] Error in Statement::BindAsyncWorker::Bind: The number "
+          "of parameters in the prepared statement (" +
+            std::to_string(data->parameterCount) +
+            ") doesn't match the number of parameters in parameter set " +
+            std::to_string(r) + " (" + std::to_string(row.Length()) + ")."
+        );
+        callbackArguments.push_back(error.Value());
+        callback.Call(callbackArguments);
+        return env.Undefined();
+      }
+    }
+
+    std::string errorMessage;
+    if (!ODBC::StoreBindValuesArray(
+          &napiArray, this->data->parameters, data->parameterCount,
+          &errorMessage
+        )) {
+      std::vector<napi_value> callbackArguments;
+      Napi::Error error = Napi::Error::New(env, errorMessage);
+      callbackArguments.push_back(error.Value());
+      callback.Call(callbackArguments);
+      return env.Undefined();
+    }
+
+    this->data->paramsetSize = arrayLength;
+    this->data->paramsProcessed = 0;
+    delete[] this->data->paramStatusArray;
+    this->data->paramStatusArray = new SQLUSMALLINT[arrayLength]();
+  }
+  else {
+    // if the parameter count isnt right, end right away
+    if (data->parameterCount != (SQLSMALLINT)arrayLength) {
+      std::vector<napi_value> callbackArguments;
+
+      Napi::Error error = Napi::Error::New(
+        env,
+        Napi::String::New(
+          env,
+          "[node-odbc] Error in Statement::BindAsyncWorker::Bind: The number "
+          "of parameters in the prepared statement (" +
+            std::to_string(data->parameterCount) +
+            ") doesn't match the number of parameters passed to bind (" +
+            std::to_string((SQLSMALLINT)arrayLength) + "}."
+        )
+      );
+      callbackArguments.push_back(error.Value());
+
+      callback.Call(callbackArguments);
+      return env.Undefined();
+    }
+
+    this->data->paramsetSize = 1;
+    this->data->paramsProcessed = 0;
+    delete[] this->data->paramStatusArray;
+    this->data->paramStatusArray = NULL;
+
+    // converts NAPI/JavaScript values to values used by SQLBindParameter
+    ODBC::StoreBindValues(&napiArray, this->data->parameters);
+  }
 
   BindAsyncWorker* worker = new BindAsyncWorker(this, callback);
   worker->Queue();
@@ -358,14 +512,18 @@ class ExecuteAsyncWorker : public ODBCAsyncWorker {
       return;
     }
 
+    data->paramsProcessed = 0;
     return_code = SQLExecute(data->hstmt);
-    if (!SQL_SUCCEEDED(return_code)) {
+    if (!SQL_SUCCEEDED(return_code) && return_code != SQL_NO_DATA) {
       this->errors = GetODBCErrors(SQL_HANDLE_STMT, data->hstmt);
       SetError("[odbc] Error executing the statement\0");
       return;
     }
 
-    if (return_code != SQL_NO_DATA) {
+    if (return_code == SQL_NO_DATA) {
+      data->rowCount = 0;
+    }
+    else {
 
       if (data->query_options.use_cursor) {
         if (data->query_options.cursor_name != NULL) {
