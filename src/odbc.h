@@ -29,6 +29,7 @@
 #include <new>
 
 #include <algorithm>
+#include <string>
 
 #include <stdlib.h>
 #include <sql.h>
@@ -106,16 +107,72 @@ typedef struct BindData {
 // Amalgamation of the information returned by SQLDescribeParam and
 // SQLProcedureColumns as well as the information needed by SQLBindParameter
 typedef struct Parameter {
-  SQLSMALLINT InputOutputType; // returned by SQLProcedureColumns
-  SQLSMALLINT ValueType;
-  SQLSMALLINT ParameterType;
-  SQLULEN ColumnSize;
-  SQLSMALLINT DecimalDigits;
-  SQLPOINTER ParameterValuePtr;
-  SQLLEN BufferLength;
-  SQLLEN StrLen_or_IndPtr;
-  SQLSMALLINT Nullable;
-  bool isbigint;
+  SQLSMALLINT InputOutputType = 0; // returned by SQLProcedureColumns
+  SQLSMALLINT ValueType = 0;
+  SQLSMALLINT ParameterType = 0;
+  SQLULEN ColumnSize = 0;
+  SQLSMALLINT DecimalDigits = 0;
+  SQLPOINTER ParameterValuePtr = NULL;
+  SQLLEN BufferLength = 0;
+  SQLLEN StrLen_or_IndPtr = 0;
+  SQLLEN* StrLen_or_IndPtrArray = NULL;
+  SQLSMALLINT Nullable = 0;
+  bool isbigint = false;
+  bool isArray = false;
+
+  void FreeValue() {
+    if (this->ParameterValuePtr != NULL) {
+      if (this->isArray) {
+        switch (this->ValueType) {
+        case SQL_C_SBIGINT:
+          delete[] (SQLBIGINT*)this->ParameterValuePtr;
+          break;
+        case SQL_C_DOUBLE:
+          delete[] (SQLDOUBLE*)this->ParameterValuePtr;
+          break;
+        case SQL_C_BIT:
+        case SQL_C_CHAR:
+        case SQL_C_BINARY:
+        default:
+          delete[] (SQLCHAR*)this->ParameterValuePtr;
+          break;
+        }
+      }
+      else {
+        switch (this->ValueType) {
+        case SQL_C_SBIGINT:
+          delete (int64_t*)this->ParameterValuePtr;
+          break;
+        case SQL_C_DOUBLE:
+          delete (double*)this->ParameterValuePtr;
+          break;
+        case SQL_C_BIT:
+          delete (bool*)this->ParameterValuePtr;
+          break;
+        case SQL_C_CHAR:
+        case SQL_C_BINARY:
+          delete[] (SQLCHAR*)this->ParameterValuePtr;
+          break;
+        default:
+          delete[] (SQLTCHAR*)this->ParameterValuePtr;
+          break;
+        }
+      }
+      this->ParameterValuePtr = NULL;
+    }
+
+    if (this->StrLen_or_IndPtrArray != NULL) {
+      delete[] this->StrLen_or_IndPtrArray;
+      this->StrLen_or_IndPtrArray = NULL;
+    }
+
+    this->BufferLength = 0;
+    this->StrLen_or_IndPtr = 0;
+    this->isbigint = false;
+    this->isArray = false;
+  }
+
+  ~Parameter() { FreeValue(); }
 } Parameter;
 
 typedef struct ColumnData {
@@ -195,6 +252,10 @@ typedef struct StatementData {
   // parameters
   SQLSMALLINT parameterCount = 0;
   Parameter** parameters = NULL;
+  SQLULEN paramsetSize = 1;
+  SQLULEN paramsProcessed = 0;
+  SQLUSMALLINT* paramStatusArray = NULL;
+  bool paramsetAttrModified = false;
 
   // columns and rows
   bool simple_binding = false;
@@ -229,31 +290,14 @@ typedef struct StatementData {
     deleteColumns();
 
     for (int i = 0; i < this->parameterCount; i++) {
-      Parameter* parameter = this->parameters[i];
-      if (parameter->ParameterValuePtr != NULL) {
-        switch (parameter->ValueType) {
-        case SQL_C_SBIGINT:
-          delete (int64_t*)parameter->ParameterValuePtr;
-          break;
-        case SQL_C_DOUBLE:
-          delete (double*)parameter->ParameterValuePtr;
-          break;
-        case SQL_C_BIT:
-          delete (bool*)parameter->ParameterValuePtr;
-          break;
-        case SQL_C_TCHAR:
-        default:
-          delete[] (SQLTCHAR*)parameter->ParameterValuePtr;
-          break;
-        }
-      }
-      parameter->ParameterValuePtr = NULL;
-
-      delete parameter;
+      delete this->parameters[i];
     }
     delete[] this->parameters;
     this->parameters = NULL;
     this->parameterCount = 0;
+
+    delete[] this->paramStatusArray;
+    this->paramStatusArray = NULL;
 
     delete[] sql;
     sql = NULL;
@@ -334,6 +378,10 @@ class ODBC {
   static SQLTCHAR* NapiStringToSQLTCHAR(Napi::String string);
 
   static void StoreBindValues(Napi::Array* values, Parameter** parameters);
+  static bool StoreBindValuesArray(
+    Napi::Array* rowArrays, Parameter** parameters, SQLSMALLINT parameterCount,
+    std::string* errorMessage
+  );
 
   static SQLRETURN DescribeParameters(
     SQLHSTMT hstmt, Parameter** parameters, SQLSMALLINT parameterCount

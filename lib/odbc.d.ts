@@ -13,8 +13,10 @@ declare namespace odbc {
     count: number;
     columns: Array<ColumnDefinition>;
     statement: string;
-    parameters: Array<number|string>;
+    parameters: Array<number|string> | Array<Array<number|string>>;
     return: number;
+    paramsProcessed?: number;
+    paramStatus?: Array<number>;
   }
 
   interface OdbcError {
@@ -35,7 +37,7 @@ declare namespace odbc {
 
     prepare(sql: string, callback: (error: NodeOdbcError) => undefined): undefined;
 
-    bind(parameters: Array<number|string>, callback: (error: NodeOdbcError) => undefined): undefined;
+    bind(parameters: Array<number|string> | Array<Array<number|string>>, callback: (error: NodeOdbcError) => undefined): undefined;
 
     execute<T>(callback: (error: NodeOdbcError, result: Result<T>) => undefined): undefined;
 
@@ -49,7 +51,7 @@ declare namespace odbc {
 
     prepare(sql: string): Promise<void>;
 
-    bind(parameters: Array<number|string>): Promise<void>;
+    bind(parameters: Array<number|string> | Array<Array<number|string>>): Promise<void>;
 
     execute<T>(): Promise<Result<T>>;
 
@@ -222,6 +224,12 @@ declare namespace odbc {
   const SQL_TXN_READ_COMMITTED: number;
   const SQL_TXN_REPEATABLE_READ: number;
   const SQL_TXN_SERIALIZABLE: number;
+
+  const SQL_PARAM_SUCCESS: number;
+  const SQL_PARAM_SUCCESS_WITH_INFO: number;
+  const SQL_PARAM_ERROR: number;
+  const SQL_PARAM_UNUSED: number;
+  const SQL_PARAM_DIAG_UNAVAILABLE: number;
 }
 
 export = odbc;

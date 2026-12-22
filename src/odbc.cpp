@@ -18,6 +18,8 @@
 
 #include <time.h>
 #include <stdlib.h>
+#include <cmath>
+#include <vector>
 
 #include "odbc.h"
 #include "odbc_connection.h"
@@ -381,6 +383,38 @@ Napi::Value ODBC::Init(Napi::Env env, Napi::Object exports) {
     Napi::PropertyDescriptor::Value(
       "SQL_TRANSACTION_SERIALIZABLE",
       Napi::Number::New(env, SQL_TRANSACTION_SERIALIZABLE), napi_enumerable
+    )
+  );
+
+  // parameter status array values (SQL_ATTR_PARAM_STATUS_PTR)
+  ODBC_CONSTANTS.push_back(
+    Napi::PropertyDescriptor::Value(
+      "SQL_PARAM_SUCCESS", Napi::Number::New(env, SQL_PARAM_SUCCESS),
+      napi_enumerable
+    )
+  );
+  ODBC_CONSTANTS.push_back(
+    Napi::PropertyDescriptor::Value(
+      "SQL_PARAM_SUCCESS_WITH_INFO",
+      Napi::Number::New(env, SQL_PARAM_SUCCESS_WITH_INFO), napi_enumerable
+    )
+  );
+  ODBC_CONSTANTS.push_back(
+    Napi::PropertyDescriptor::Value(
+      "SQL_PARAM_ERROR", Napi::Number::New(env, SQL_PARAM_ERROR),
+      napi_enumerable
+    )
+  );
+  ODBC_CONSTANTS.push_back(
+    Napi::PropertyDescriptor::Value(
+      "SQL_PARAM_UNUSED", Napi::Number::New(env, SQL_PARAM_UNUSED),
+      napi_enumerable
+    )
+  );
+  ODBC_CONSTANTS.push_back(
+    Napi::PropertyDescriptor::Value(
+      "SQL_PARAM_DIAG_UNAVAILABLE",
+      Napi::Number::New(env, SQL_PARAM_DIAG_UNAVAILABLE), napi_enumerable
     )
   );
 
@@ -908,6 +942,7 @@ void ODBC::StoreBindValues(Napi::Array* values, Parameter** parameters) {
 
     Napi::Value value = values->Get(i);
     Parameter* parameter = parameters[i];
+    parameter->FreeValue();
 
     if (value.IsNull()) {
       parameter->ValueType = SQL_C_DEFAULT;
@@ -988,6 +1023,255 @@ void ODBC::StoreBindValues(Napi::Array* values, Parameter** parameters) {
   }
 }
 
+bool ODBC::StoreBindValuesArray(
+  Napi::Array* rowArrays, Parameter** parameters, SQLSMALLINT parameterCount,
+  std::string* errorMessage
+) {
+
+  uint32_t rowCount = rowArrays->Length();
+
+  // Free any previously stored parameter values up front so partial failures
+  // leave parameters in a clean state.
+  for (SQLSMALLINT col = 0; col < parameterCount; col++) {
+    parameters[col]->FreeValue();
+  }
+
+  for (SQLSMALLINT col = 0; col < parameterCount; col++) {
+
+    Parameter* parameter = parameters[col];
+
+    bool hasInt = false;
+    bool hasDouble = false;
+    bool hasBigInt = false;
+    bool hasBool = false;
+    bool hasString = false;
+    bool hasBinary = false;
+    size_t maxBinaryLen = 0;
+
+    // Pass 1: inspect all rows for this column to select a single compatible
+    // C ValueType and buffer stride for column-wise ODBC array binding.
+    for (uint32_t r = 0; r < rowCount; r++) {
+      Napi::Array row = rowArrays->Get(r).As<Napi::Array>();
+      Napi::Value value = row.Get((uint32_t)col);
+
+      if (value.IsNull() || value.IsUndefined()) {
+        continue;
+      }
+      else if (value.IsBigInt()) {
+        hasBigInt = true;
+      }
+      else if (value.IsNumber()) {
+        double double_val = value.As<Napi::Number>().DoubleValue();
+        int64_t int_val = value.As<Napi::Number>().Int64Value();
+        if (std::isfinite(double_val) && double_val == (double)int_val) {
+          hasInt = true;
+        }
+        else {
+          hasDouble = true;
+        }
+      }
+      else if (value.IsBoolean()) {
+        hasBool = true;
+      }
+      else if (value.IsBuffer()) {
+        hasBinary = true;
+        size_t len = value.As<Napi::Buffer<SQLCHAR>>().Length();
+        if (len > maxBinaryLen) {
+          maxBinaryLen = len;
+        }
+      }
+      else if (value.IsArrayBuffer()) {
+        hasBinary = true;
+        size_t len = value.As<Napi::ArrayBuffer>().ByteLength();
+        if (len > maxBinaryLen) {
+          maxBinaryLen = len;
+        }
+      }
+      else if (value.IsString()) {
+        hasString = true;
+      }
+      else {
+        for (SQLSMALLINT j = 0; j < col; j++) {
+          parameters[j]->FreeValue();
+        }
+        if (errorMessage != NULL) {
+          *errorMessage =
+            "[node-odbc] Unsupported parameter type at row " +
+            std::to_string(r) + ", column " + std::to_string(col) + ".";
+        }
+        return false;
+      }
+    }
+
+    SQLSMALLINT valueType;
+    if (hasBinary) {
+      if (hasInt || hasDouble || hasBigInt || hasBool || hasString) {
+        for (SQLSMALLINT j = 0; j < col; j++) {
+          parameters[j]->FreeValue();
+        }
+        if (errorMessage != NULL) {
+          *errorMessage =
+            "[node-odbc] Cannot mix binary (Buffer/ArrayBuffer) and non-binary "
+            "parameter values in column " +
+            std::to_string(col) + ".";
+        }
+        return false;
+      }
+      valueType = SQL_C_BINARY;
+    }
+    else if (hasString || (hasBool && (hasInt || hasDouble || hasBigInt)) ||
+             (hasBigInt && hasDouble)) {
+      valueType = SQL_C_CHAR;
+    }
+    else if (hasDouble) {
+      valueType = SQL_C_DOUBLE;
+    }
+    else if (hasBigInt || hasInt) {
+      valueType = SQL_C_SBIGINT;
+    }
+    else if (hasBool) {
+      valueType = SQL_C_BIT;
+    }
+    else {
+      // All values in this column are null/undefined.
+      valueType = SQL_C_CHAR;
+    }
+
+    parameter->isArray = true;
+    parameter->ValueType = valueType;
+    parameter->StrLen_or_IndPtrArray = new SQLLEN[rowCount]();
+    SQLLEN* ind = parameter->StrLen_or_IndPtrArray;
+
+    // Pass 2: allocate contiguous column buffer and copy values.
+    if (valueType == SQL_C_SBIGINT) {
+      SQLBIGINT* buf = new SQLBIGINT[rowCount]();
+      parameter->ParameterValuePtr = buf;
+      parameter->BufferLength = sizeof(SQLBIGINT);
+      parameter->isbigint = hasBigInt;
+
+      for (uint32_t r = 0; r < rowCount; r++) {
+        Napi::Array row = rowArrays->Get(r).As<Napi::Array>();
+        Napi::Value value = row.Get((uint32_t)col);
+        if (value.IsNull() || value.IsUndefined()) {
+          ind[r] = SQL_NULL_DATA;
+        }
+        else if (value.IsBigInt()) {
+          bool lossless = true;
+          buf[r] = value.As<Napi::BigInt>().Int64Value(&lossless);
+          ind[r] = sizeof(SQLBIGINT);
+        }
+        else {
+          buf[r] = value.As<Napi::Number>().Int64Value();
+          ind[r] = sizeof(SQLBIGINT);
+        }
+      }
+    }
+    else if (valueType == SQL_C_DOUBLE) {
+      SQLDOUBLE* buf = new SQLDOUBLE[rowCount]();
+      parameter->ParameterValuePtr = buf;
+      parameter->BufferLength = sizeof(SQLDOUBLE);
+
+      for (uint32_t r = 0; r < rowCount; r++) {
+        Napi::Array row = rowArrays->Get(r).As<Napi::Array>();
+        Napi::Value value = row.Get((uint32_t)col);
+        if (value.IsNull() || value.IsUndefined()) {
+          ind[r] = SQL_NULL_DATA;
+        }
+        else {
+          buf[r] = value.As<Napi::Number>().DoubleValue();
+          ind[r] = sizeof(SQLDOUBLE);
+        }
+      }
+    }
+    else if (valueType == SQL_C_BIT) {
+      SQLCHAR* buf = new SQLCHAR[rowCount]();
+      parameter->ParameterValuePtr = buf;
+      parameter->BufferLength = sizeof(SQLCHAR);
+
+      for (uint32_t r = 0; r < rowCount; r++) {
+        Napi::Array row = rowArrays->Get(r).As<Napi::Array>();
+        Napi::Value value = row.Get((uint32_t)col);
+        if (value.IsNull() || value.IsUndefined()) {
+          ind[r] = SQL_NULL_DATA;
+        }
+        else {
+          buf[r] = value.As<Napi::Boolean>().Value() ? 1 : 0;
+          ind[r] = sizeof(SQLCHAR);
+        }
+      }
+    }
+    else if (valueType == SQL_C_BINARY) {
+      size_t stride = std::max<size_t>(1, maxBinaryLen);
+      SQLCHAR* buf = new SQLCHAR[rowCount * stride]();
+      parameter->ParameterValuePtr = buf;
+      parameter->BufferLength = (SQLLEN)stride;
+
+      for (uint32_t r = 0; r < rowCount; r++) {
+        Napi::Array row = rowArrays->Get(r).As<Napi::Array>();
+        Napi::Value value = row.Get((uint32_t)col);
+        if (value.IsNull() || value.IsUndefined()) {
+          ind[r] = SQL_NULL_DATA;
+        }
+        else if (value.IsBuffer()) {
+          Napi::Buffer<SQLCHAR> bufferValue = value.As<Napi::Buffer<SQLCHAR>>();
+          size_t len = bufferValue.Length();
+          if (len > 0) {
+            memcpy(buf + (r * stride), bufferValue.Data(), len);
+          }
+          ind[r] = (SQLLEN)len;
+        }
+        else {
+          Napi::ArrayBuffer arrayBufferValue = value.As<Napi::ArrayBuffer>();
+          size_t len = arrayBufferValue.ByteLength();
+          if (len > 0) {
+            memcpy(buf + (r * stride), arrayBufferValue.Data(), len);
+          }
+          ind[r] = (SQLLEN)len;
+        }
+      }
+    }
+    else {
+      // SQL_C_CHAR (strings, promoted mixed scalar types, or all-null columns)
+      std::vector<std::string> strings(rowCount);
+      std::vector<bool> isNull(rowCount, false);
+      size_t maxUtf8Len = 0;
+
+      for (uint32_t r = 0; r < rowCount; r++) {
+        Napi::Array row = rowArrays->Get(r).As<Napi::Array>();
+        Napi::Value value = row.Get((uint32_t)col);
+        if (value.IsNull() || value.IsUndefined()) {
+          isNull[r] = true;
+        }
+        else {
+          strings[r] = value.ToString().Utf8Value();
+          if (strings[r].size() > maxUtf8Len) {
+            maxUtf8Len = strings[r].size();
+          }
+        }
+      }
+
+      size_t stride = maxUtf8Len + 1;
+      SQLCHAR* buf = new SQLCHAR[rowCount * stride]();
+      parameter->ParameterValuePtr = buf;
+      parameter->BufferLength = (SQLLEN)stride;
+
+      for (uint32_t r = 0; r < rowCount; r++) {
+        if (isNull[r]) {
+          ind[r] = SQL_NULL_DATA;
+        }
+        else {
+          memcpy(
+            buf + (r * stride), strings[r].c_str(), strings[r].size() + 1
+          );
+          ind[r] = SQL_NTS;
+        }
+      }
+    }
+  }
+
+  return true;
+}
+
 SQLRETURN ODBC::DescribeParameters(
   SQLHSTMT hstmt, Parameter** parameters, SQLSMALLINT parameterCount
 ) {
@@ -1027,12 +1311,15 @@ SQLRETURN ODBC::BindParameters(
   for (int i = 0; i < parameterCount; i++) {
 
     Parameter* parameter = parameters[i];
+    SQLLEN* strLenOrIndPtr = parameter->StrLen_or_IndPtrArray != NULL
+      ? parameter->StrLen_or_IndPtrArray
+      : &parameter->StrLen_or_IndPtr;
 
     return_code = SQLBindParameter(
       hstmt, i + 1, parameter->InputOutputType, parameter->ValueType,
       parameter->ParameterType, parameter->ColumnSize, parameter->DecimalDigits,
       parameter->ParameterValuePtr, parameter->BufferLength,
-      &parameter->StrLen_or_IndPtr // StrLen_or_IndPtr
+      strLenOrIndPtr // StrLen_or_IndPtr
     );
     // If there was an error, return early
     if (!SQL_SUCCEEDED(return_code)) {

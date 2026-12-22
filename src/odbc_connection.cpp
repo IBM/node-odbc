@@ -35,6 +35,8 @@ const char* PARAMETERS = "parameters";
 const char* RETURN = "return";
 const char* COUNT = "count";
 const char* COLUMNS = "columns";
+const char* PARAM_STATUS = "paramStatus";
+const char* PARAMS_PROCESSED = "paramsProcessed";
 
 Napi::FunctionReference ODBCConnection::constructor;
 
@@ -3947,6 +3949,22 @@ Napi::Array process_data_for_napi(
     Napi::String::New(env, COUNT),
     Napi::Number::New(env, (double)data->rowCount)
   );
+
+  // set batch execution status properties when array parameter binding was used
+  if (data->paramStatusArray != NULL) {
+    rows.Set(
+      Napi::String::New(env, PARAMS_PROCESSED),
+      Napi::Number::New(env, (double)data->paramsProcessed)
+    );
+
+    Napi::Array paramStatus = Napi::Array::New(env, data->paramsetSize);
+    for (SQLULEN r = 0; r < data->paramsetSize; r++) {
+      paramStatus.Set(
+        (uint32_t)r, Napi::Number::New(env, data->paramStatusArray[r])
+      );
+    }
+    rows.Set(Napi::String::New(env, PARAM_STATUS), paramStatus);
+  }
 
   // construct the array for the 'columns' property and then set
   Napi::Array napiColumns = Napi::Array::New(env);
