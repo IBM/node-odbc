@@ -1504,8 +1504,8 @@ class CallProcedureAsyncWorker : public ODBCAsyncWorker {
           }
           case SQL_C_CHAR:
           default: {
-            // ColumnSize + sign + decimal + null-terminator
-            bufferSize = (data->parameters[i]->ColumnSize + 3);
+            // ColumnSize + sign + leading zero + decimal + null-terminator
+            bufferSize = (data->parameters[i]->ColumnSize + 4);
             SQLCHAR* temp = new SQLCHAR[bufferSize]();
             memcpy(temp, parameter->ParameterValuePtr, parameter->BufferLength);
             delete[] reinterpret_cast<SQLCHAR*>(parameter->ParameterValuePtr);
@@ -1547,8 +1547,8 @@ class CallProcedureAsyncWorker : public ODBCAsyncWorker {
           }
           case SQL_C_CHAR:
           default: {
-            // TODO: don't just hardcode 15
-            bufferSize = 15;
+            // TODO: don't just hardcode 25
+            bufferSize = 25;
             SQLCHAR* temp = new SQLCHAR[bufferSize]();
             memcpy(temp, parameter->ParameterValuePtr, parameter->BufferLength);
             delete[] reinterpret_cast<SQLCHAR*>(parameter->ParameterValuePtr);
@@ -1692,7 +1692,8 @@ class CallProcedureAsyncWorker : public ODBCAsyncWorker {
         switch (parameter->ParameterType) {
         case SQL_DECIMAL:
         case SQL_NUMERIC:
-          bufferSize = (data->parameters[i]->ColumnSize + 3) * sizeof(SQLCHAR);
+          // ColumnSize + sign + leading zero + decimal + null-terminator
+          bufferSize = (data->parameters[i]->ColumnSize + 4) * sizeof(SQLCHAR);
           data->parameters[i]->ValueType = SQL_C_CHAR;
           data->parameters[i]->ParameterValuePtr = new SQLCHAR[bufferSize];
           data->parameters[i]->BufferLength = bufferSize;
@@ -3306,10 +3307,11 @@ bind_buffers(StatementData* data) {
       }
       break;
 
-    case SQL_REAL:
-    case SQL_DECIMAL:
-    case SQL_NUMERIC: {
-      size_t character_count = column->ColumnSize + 2;
+    // Bind SQL_REAL to SQL_C_CHAR: as a SQLDOUBLE, 0.1 would be returned as
+    // 0.10000000149011612. ColumnSize doesn't count the sign, decimal point,
+    // and exponent, but 25 bytes can hold any value and its null-terminator.
+    case SQL_REAL: {
+      size_t character_count = 25;
       column->buffer_size = character_count * sizeof(SQLCHAR);
       column->bind_type = SQL_C_CHAR;
       data->bound_columns[i].buffer =
@@ -3317,6 +3319,8 @@ bind_buffers(StatementData* data) {
       break;
     }
 
+    case SQL_DECIMAL:
+    case SQL_NUMERIC:
     case SQL_FLOAT:
     case SQL_DOUBLE: {
       column->buffer_size = sizeof(SQLDOUBLE);
@@ -3723,7 +3727,7 @@ fetch_and_store(StatementData* data, bool set_position, bool* alloc_error) {
                     (row_index * data->columns[column_index]->buffer_size);
                   row[column_index].size = strlen((const char*)memory_start);
                   // Although fields going from SQL_C_CHAR to Napi::String use
-                  // row[column_index].size, NUMERIC data uses atof() which
+                  // row[column_index].size, REAL data uses atof() which
                   // requires a null terminator. Need to add an aditional byte.
                   row[column_index].char_data =
                     new SQLCHAR[row[column_index].size + 1]();
