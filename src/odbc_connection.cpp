@@ -3142,6 +3142,9 @@ bind_buffers(StatementData* data) {
     return return_code;
   }
 
+  // A reused statement can still have columns bound to its previous buffers
+  SQLFreeStmt(data->hstmt, SQL_UNBIND);
+
   return_code = SQLSetStmtAttr(
     data->hstmt, SQL_ATTR_ROW_BIND_TYPE, SQL_BIND_BY_COLUMN, IGNORED_PARAMETER
   );
@@ -3261,6 +3264,12 @@ bind_buffers(StatementData* data) {
     //    * There are multiple rows returned and the driver can use a block
     //      cursor with SQLGetData
     column->is_long_data = false;
+
+    // Without SQL_GD_ANY_COLUMN, SQLGetData only works on columns after the
+    // last bound column, so columns that follow a LONG column stay unbound too.
+    column->is_after_long = i > 0 && !data->get_data_supports.any_column &&
+                            (data->columns[i - 1]->is_long_data ||
+                             data->columns[i - 1]->is_after_long);
 
     // bind depending on the column
     switch (column->DataType) {
@@ -3398,7 +3407,7 @@ bind_buffers(StatementData* data) {
     }
     }
 
-    if (!column->is_long_data) {
+    if (!column->is_long_data && !column->is_after_long) {
       // SQLBindCol binds application data buffers to columns in the result set.
       return_code = SQLBindCol(
         data->hstmt, i + 1, column->bind_type, data->bound_columns[i].buffer,
@@ -3649,6 +3658,23 @@ fetch_and_store(StatementData* data, bool set_position, bool* alloc_error) {
             // hold SQL_(W)LONG* data, or because the user's driver doesn't
             // support block cursors + SQLGetData.
             else {
+              // The buffer was allocated but not bound, so fill it here
+              if (data->columns[column_index]->is_after_long) {
+                return_code = SQLGetData(
+                  data->hstmt, column_index + 1,
+                  data->columns[column_index]->bind_type,
+                  (SQLCHAR*)data->bound_columns[column_index].buffer +
+                    row_index * data->columns[column_index]->buffer_size,
+                  data->columns[column_index]->buffer_size,
+                  &data->bound_columns[column_index]
+                     .length_or_indicator_array[row_index]
+                );
+                if (!SQL_SUCCEEDED(return_code)) {
+                  delete[] row;
+                  return return_code;
+                }
+              }
+
               if (data->bound_columns[column_index]
                     .length_or_indicator_array[row_index] == SQL_NULL_DATA) {
                 row[column_index].size = SQL_NULL_DATA;
