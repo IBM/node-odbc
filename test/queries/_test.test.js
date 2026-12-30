@@ -30,6 +30,14 @@ describe('Queries...', () => {
     assert.deepEqual(result[0].TEST2, -2147483648);
     assert.deepEqual(result[0].TEST3, 2147483647);
   });
+  it('...should not truncate DECIMAL, NUMERIC, and REAL values', async () => {
+    const result = await connection.query(`select cast(-999.99 as DECIMAL(5,2)) as TEST1, cast(-0.99 as NUMERIC(2,2)) as TEST2, cast(-1.2E10 as REAL) as TEST3 ${global.dbms === 'ibmi' ? 'from sysibm.sysdummy1' : ''}`);
+    assert.notDeepEqual(result, null);
+    assert.deepEqual(result.length, 1);
+    assert.deepEqual(result[0].TEST1, -999.99);
+    assert.deepEqual(result[0].TEST2, -0.99);
+    assert.deepEqual(result[0].TEST3, -12000000000);
+  });
   it('...should retrieve data from an SQL_(W)LONG data types', async () => {
     const alphabet = 'abcdefghijklmnopqrstuvwxyz'
     const result = await connection.query(`select cast ('${alphabet}' as CLOB) as SQL_LONGVARCHAR_FIELD, cast ('${alphabet}' as DBCLOB CCSID 1200) as SQL_WLONGVARCHAR_FIELD, cast (cast('${alphabet}' as CLOB CCSID 1208) as BLOB) as SQL_LONGVARBINARY_FIELD from sysibm.sysdummy1`);
