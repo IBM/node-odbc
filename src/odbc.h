@@ -91,6 +91,7 @@ typedef struct Column {
   SQLSMALLINT bind_type; // when unraveling ColumnData
   SQLLEN buffer_size;    // size of the buffer bound
   bool is_long_data;     // set to true if data type is SQL_(W)LONG*
+  bool is_after_long;    // left unbound because it follows a LONG column
 } Column;
 
 typedef struct ColumnBuffer {

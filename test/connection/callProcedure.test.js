@@ -114,4 +114,22 @@ describe('.callProcedure(procedureName, parameters, [callback])...', () => {
       });
     });
   });
+  it('...should return a result set with an SQL_(W)LONG column.', async function () {
+    if (global.dbms !== 'ibmi') {
+      return this.skip();
+    }
+    const connection = await odbc.connect(`${process.env.CONNECTION_STRING}`);
+    await connection.query(`CREATE OR REPLACE PROCEDURE ${process.env.DB_SCHEMA}.LONG_RESULT_SET ()
+                      LANGUAGE SQL
+                      DYNAMIC RESULT SETS 1
+                    BEGIN
+                    DECLARE C1 CURSOR WITH RETURN FOR SELECT 1 AS TEST1, CAST('long' AS CLOB) AS LONG1, 'a' AS TEST2 FROM SYSIBM.SYSDUMMY1;
+                    OPEN C1;
+                    END`);
+    const result = await connection.callProcedure(null, process.env.DB_SCHEMA, 'LONG_RESULT_SET', []);
+    assert.deepEqual(result.length, 1);
+    assert.deepEqual(result[0], { TEST1: 1, LONG1: 'long', TEST2: 'a' });
+    await connection.query(`DROP PROCEDURE ${process.env.DB_SCHEMA}.LONG_RESULT_SET`);
+    await connection.close();
+  });
 });
