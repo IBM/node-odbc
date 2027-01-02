@@ -207,7 +207,7 @@ In order to get a connection, you must use the `.connect` function exported from
   * `connectionTimeout`: The number of seconds to wait for a request on the connection to complete before returning to the application
   * `loginTimeout`: The number of seconds to wait for a login request to complete before returning to the application
 * **callback?**: The function called when `.connect` has finished connecting. If no callback function is given, `.connect` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
   * connection: The Connection object if a successful connection was made
 
 #### Examples
@@ -259,7 +259,7 @@ Run a query on the database. Can be passed an SQL string with parameter markers 
   * `timeout`: The amount of time (in seconds) that the query will attempt to execute before returning to the application.
   * `initialBufferSize`: Sets the initial buffer size (in bytes) for storing data from SQL_LONG* data fields. Useful for avoiding resizes if buffer size is known before the call.
 * **callback?**: The function called when `.query` has finished execution. If no callback function is given, `.query` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
   * result: The result object from execution
 
 ```JavaScript
@@ -283,7 +283,7 @@ Calls a database procedure, returning the results in a [result array](#result-ar
 * **name**: The name of the procedure in the database
 * **parameters?**: An array of parameters to pass to the procedure. For input and input/output parameters, the JavaScript value passed in is expected to be of a type translatable to the SQL type the procedure expects. For output parameters, any JavaScript value can be passed in, and will be overwritten by the function. The number of parameters passed in must match the number of parameters expected by the procedure.
 * **callback?**: The function called when `.callProcedure` has finished execution. If no callback function is given, `.callProcedure` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
   * result: The result object from execution
 
 #### Examples
@@ -325,7 +325,7 @@ Returns a [Statement](#statement) object from the connection.
 #### Parameters
 
 * **callback?**: The function called when `.createStatement` has finished execution. If no callback function is given, `.createStatement` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
   * statement: The newly created Statement object
 
 #### Examples
@@ -370,7 +370,7 @@ Returns information about the table specified in the parameters by calling the O
 * **table**: The name of the table, or null if not specified
 * **type**: The type of table that you want information about, or null if not specified
 * **callback?**: The function called when `.tables` has finished execution. If no callback function is given, `.tables` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
   * result: The result object from execution
 
 #### Examples
@@ -416,7 +416,7 @@ Returns information about the columns specified in the parameters by calling the
 * **table**: The name of the table, or null if not specified
 * **column**: The name of the column that you want information about, or null if not specified
 * **callback?**: The function called when `.columns` has finished execution. If no callback function is given, `.columns` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
   * result: The result object from execution
 
 #### Examples
@@ -463,7 +463,7 @@ Sets the transaction isolation level for the connection, which determines what d
   * `odbc.SQL_TXN_REPEATABLE_READ`
   * `odbc.SQL_TXN_SERIALIZABLE`
 * **callback?**: The function called when `.setIsolationLevel` has finished execution. If no callback function is given, `.setIsolationLevel` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
 
 #### Examples
 
@@ -502,7 +502,7 @@ Begins a transaction on the connection. The transaction can be committed by call
 #### Parameters
 
 * **callback?**: The function called when `.beginTransaction` has finished execution. If no callback function is given, `.beginTransaction` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
 
 #### Examples
 
@@ -541,7 +541,7 @@ Commits an open transaction. If called on a connection that doesn't have an open
 #### Parameters
 
 * **callback?**: The function called when `.commit` has finished execution. If no callback function is given, `.commit` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
 
 #### Examples
 
@@ -587,7 +587,7 @@ Rolls back an open transaction. If called on a connection that doesn't have an o
 #### Parameters
 
 * **callback?**: The function called when `.rollback` has finished execution. If no callback function is given, `.rollback` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
 
 #### Examples
 
@@ -635,7 +635,7 @@ Cancels all operations currently running on the connection (queries and procedur
 #### Parameters
 
 * **callback?**: The function called when `.cancel` has finished execution. If no callback function is given, `.cancel` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
 
 #### Examples
 
@@ -692,7 +692,7 @@ Closes an open connection. Any transactions on the connection that have not been
 #### Parameters
 
 * **callback?**: The function called when `.close` has finished closing the connection. If no callback function is given, `.close` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
 
 #### Examples
 
@@ -745,7 +745,7 @@ Note that `odbc.pool` will return from callback or Promise as soon as it has cre
   * `reuseConnections`: Whether or not to reuse an existing Connection instead of creating a new one
   * `shrink`: Whether or not the number of Connections should shrink to `initialSize` as they free up
 * **callback?**: The function called when `.connect` has finished connecting. If no callback function is given, `.connect` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
   * connection: The Connection object if a successful connection was made
 
 #### Examples
@@ -780,7 +780,7 @@ Returns a [Connection](#connection) object for you to use from the Pool. Doesn't
 #### Parameters
 
 * **callback?**: The function called when `.connect` has finished execution. If no callback function is given, `.connect` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
   * connection: The [Connection](#connection) retrieved from the Pool.
 
 #### Examples
@@ -827,7 +827,7 @@ Utility function to execute a query on any open connection in the pool. Will get
   * `timeout`: The amount of time (in seconds) that the query will attempt to execute before returning to the application.
   * `initialBufferSize`: Sets the initial buffer size (in bytes) for storing data from SQL_LONG* data fields. Useful for avoiding resizes if buffer size is known before the call.
 * **callback?**: The function called when `.query` has finished execution. If no callback function is given, `.query` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
   * result: The [result array](#result-array) returned from the executed statement
 
 #### Examples
@@ -867,7 +867,7 @@ Closes the entire pool of currently unused connections. Will not close connectio
 #### Parameters
 
 * **callback?**: The function called when `.close` has finished execution. If no callback function is given, `.close` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
 
 #### Examples
 
@@ -915,7 +915,7 @@ Prepares an SQL statement, with or without parameters (?) to bind to.
 
 * **sql**: An SQL string that is prepared and can be executed with the .`execute` function.
 * **callback?**: The function called when `.prepare` has finished execution. If no callback function is given, `.prepare` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
 
 #### Examples
 
@@ -959,7 +959,7 @@ Binds an array of values to the parameters on the prepared SQL statement. Cannot
 
 * **sql**: An array of values to bind to the sql statement previously prepared. All parameters will be input parameters. The number of values passed in the array must match the number of parameters to bind to in the prepared statement.
 * **callback?**: The function called when `.bind` has finished execution. If no callback function is given, `.bind` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
 
 #### Examples
 
@@ -1013,7 +1013,7 @@ Executes the prepared and optionally bound SQL statement.
   * `timeout`: The amount of time (in seconds) that the query will attempt to execute before returning to the application.
   * `initialBufferSize`: Sets the initial buffer size (in bytes) for storing data from SQL_LONG* data fields. Useful for avoiding resizes if buffer size is known before the call.
 * **callback?**: The function called when `.execute` has finished execution. If no callback function is given, `.execute` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
   * result: The [result array](#result-array) returned from the executed statement
 
 #### Examples
@@ -1070,7 +1070,7 @@ Cancels any operation currently running on the Statement (e.g. a long `.execute(
 #### Parameters
 
 * **callback?**: The function called when `.cancel` has finished execution. If no callback function is given, `.cancel` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
 
 #### Examples
 
@@ -1135,7 +1135,7 @@ Closes the Statement, freeing the statement handle. Running functions on the sta
 #### Parameters
 
 * **callback?**: The function called when `.close` has finished execution. If no callback function is given, `.close` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
 
 #### Examples
 
@@ -1199,7 +1199,7 @@ Asynchronously returns the next chunk of rows from the result set and returns th
 #### Parameters
 
 * **callback?**: The function called when `.fetch` has finished retrieving the result rows. If no callback function is given, `.fetch` will return a native JavaScript `Promise` that resolve the result rows. Callback signature is:
-  * error: The error that occured in execution, or `null` if no error
+  * error: The error that occurred in execution, or `null` if no error
   * results: The [result array](#result-array) returned from the executed statement with at most `fetchSize`-number of rows.
 
 #### Examples
@@ -1303,7 +1303,7 @@ Closes the statement that the cursor was generated from, and by extension the cu
 #### Parameters
 
 * **callback?**: The function called when `.close` has finished execution. If no callback function is given, `.close` will return a native JavaScript `Promise`. Callback signature is:
-  * error: The error that occured while closing the statement, or `null` if no error
+  * error: The error that occurred while closing the statement, or `null` if no error
 
 #### Examples
 
